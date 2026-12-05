@@ -4,10 +4,10 @@ Monitors file in an incoming folder, and tarnsfers it to other folders based on 
 The system watches IncomingUploads, waits until a file is stable, then processes it one at a time. ZIP files must be named like Name~~category.zip; the text before ~~ becomes the destination folder name, and the category decides whether it goes under Movies, Shows, Documents, or Other. Non-ZIP files go directly to Other. Existing files are not overwritten; duplicates are skipped. If something fails, the original file is moved to Failed, and successful ZIPs are deleted only after verification.
 
 ### v1.1
-• Merged configuration into a single "config.json" file.
-• Added decentralized configurable routing destinations.
-• Improved deployment flexibility.
-• Added a rudimentary notification system (for Windows only, at this point).
+1. Merged configuration into a single "config.json" file.
+2. Added decentralized configurable routing destinations.
+3. Improved deployment flexibility.
+4. Added a rudimentary notification system (for Windows only, at this point).
 
 #### Not tested in v1.1-
 Known issue (from v1.0):
