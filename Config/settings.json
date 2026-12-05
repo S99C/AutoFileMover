@@ -1,0 +1,15 @@
+{
+    "paths": {
+        "incoming": "F:\\FileMover\\IncomingUploads",
+        "library": "F:\\FileMover\\Library",
+        "failed": "F:\\FileMover\\Failed",
+        "temp": "F:\\FileMover\\Temp"
+    },
+
+    "processing": {
+        "delimiter": "~~",
+        "zip_extension": ".zip",
+        "delete_after_success": true,
+        "file_ready_wait": 30
+    }
+}
