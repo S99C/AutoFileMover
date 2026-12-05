@@ -9,3 +9,11 @@ In Upcoming versions:
 1. Code cleanup and combine or segregate the config files in a cleaner way.
 2. Some form of notification.
 3. Health Dashboard for monitoring remotely.
+
+Known issue -
+* Two consecutive files (Zip or non-Zip) with same name **in the same session**, may not trigger the code to operate on them in any way - not failed, not moved to others, not logged, nothing. Almost like nothing is present in the "IncomingUploads" folder.
+
+
+NOTE -
+* If a zip category is not defined in "routes.json", even after following correct naming scheme, a Zip file will be moved to "Failed" folder, instead of "Other" folder.
+* If two consecutive Zip files with invalid or non-existing category with exact same name is transferred to "IncomingUploads" folder in different sessions, both will be failed but the later one may have the file name appended to Zip name in failed folder.
