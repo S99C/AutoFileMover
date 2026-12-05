@@ -1,24 +1,22 @@
-"""FileMover - single-file V1 application.
+"""FileMover - single-file V1.1 application.
 
 The application logic formerly spread across config_loader.py, main.py,
 watcher.py, processor.py, router.py, extractor.py, mover.py, and verifier.py
 is consolidated here.  Logging and JobManager remain in logger_job_manager.py.
 
 Expected layout:
-    F:\\FileMover\\
-        Automation\\
+    D:\\AutoFileMover\\
+        App\\
             main.py
             logger_job_manager.py
-            config\\
-                settings.json
-                routes.json
+            config.json
         IncomingUploads\\
         Failed\\
-        Library\\
         Temp\\
+        Logs\\
 
-The existing settings.json and routes.json formats are consumed as supplied;
-this program does not rewrite either file.
+The single config.json contains the application paths, processing settings,
+and category routes.  Route destinations may be on any drive or storage path.
 """
 
 from __future__ import annotations
@@ -50,16 +48,14 @@ class ConfigError(Exception):
 
 
 class ConfigLoader:
-    """Loads the two existing JSON files without changing their structure."""
+    """Loads and validates the single config.json file."""
 
-    def __init__(self, config_folder: Optional[str] = None) -> None:
-        self.config_folder = (
-            Path(config_folder)
-            if config_folder
-            else Path(__file__).resolve().parent / "config"
+    def __init__(self, config_file: Optional[str] = None) -> None:
+        self.config_file = (
+            Path(config_file)
+            if config_file
+            else Path(__file__).resolve().parent / "config.json"
         )
-        self.settings_file = self.config_folder / "settings.json"
-        self.routes_file = self.config_folder / "routes.json"
 
     @staticmethod
     def _load_json(file_path: Path) -> Dict[str, Any]:
@@ -77,10 +73,7 @@ class ConfigLoader:
         return value
 
     def load(self) -> Dict[str, Any]:
-        settings = self._load_json(self.settings_file)
-        routes = self._load_json(self.routes_file)
-        config = dict(settings)
-        config["routes"] = routes
+        config = self._load_json(self.config_file)
         self.validate(config)
         return config
 
@@ -91,57 +84,69 @@ class ConfigLoader:
         routes = config.get("routes")
 
         if not isinstance(paths, dict):
-            raise ConfigError("Missing or invalid settings.paths section.")
+            raise ConfigError("Missing or invalid config.paths section.")
         if not isinstance(processing, dict):
-            raise ConfigError("Missing or invalid settings.processing section.")
-        if not isinstance(routes, dict):
-            raise ConfigError("Missing or invalid routes.json object.")
+            raise ConfigError("Missing or invalid config.processing section.")
+        if not isinstance(routes, dict) or not routes:
+            raise ConfigError("Missing or invalid config.routes section.")
 
-        for key in ("incoming", "library", "failed", "temp"):
+        for key in ("incoming", "failed", "temp", "logs"):
             if not isinstance(paths.get(key), str) or not paths[key].strip():
-                raise ConfigError("Missing or invalid settings.paths.{}".format(key))
+                raise ConfigError("Missing or invalid config.paths.{}".format(key))
 
         delimiter = processing.get("delimiter")
         if not isinstance(delimiter, str) or not delimiter:
-            raise ConfigError("settings.processing.delimiter must be a non-empty string.")
+            raise ConfigError("config.processing.delimiter must be a non-empty string.")
 
         zip_extension = processing.get("zip_extension", ".zip")
         if not isinstance(zip_extension, str) or not zip_extension.startswith("."):
-            raise ConfigError("settings.processing.zip_extension must start with '.'.")
+            raise ConfigError("config.processing.zip_extension must start with '.'.")
 
         ready_wait = processing.get("file_ready_wait", 30)
         try:
             if float(ready_wait) < 0:
                 raise ValueError
         except (TypeError, ValueError):
-            raise ConfigError("settings.processing.file_ready_wait must be a non-negative number.")
+            raise ConfigError(
+                "config.processing.file_ready_wait must be a non-negative number."
+            )
 
-        route_paths = routes.get("paths")
-        categories = routes.get("categories")
-        if not isinstance(route_paths, dict):
-            raise ConfigError("routes.json must contain a paths object.")
-        for key in ("library", "failed"):
-            route_value = route_paths.get(key)
-            if not isinstance(route_value, str) or not route_value.strip():
-                raise ConfigError("routes.paths.{} must be a non-empty string.".format(key))
-            settings_value = paths[key]
-            route_normalized = os.path.normcase(os.path.normpath(route_value))
-            settings_normalized = os.path.normcase(os.path.normpath(settings_value))
-            if route_normalized != settings_normalized:
+        normalized_routes = {}
+        for category, route_config in routes.items():
+            if not isinstance(category, str) or not category.strip():
+                raise ConfigError("Every config.routes key must be a non-empty string.")
+            if not isinstance(route_config, dict):
                 raise ConfigError(
-                    "Path mismatch: settings.paths.{} and routes.paths.{} must point to the same folder.".format(
-                        key, key
+                    "config.routes.{} must be an object.".format(category)
+                )
+
+            destination = route_config.get("destination")
+            if not isinstance(destination, str) or not destination.strip():
+                raise ConfigError(
+                    "config.routes.{}.destination must be a non-empty path string.".format(
+                        category
                     )
                 )
-        if not isinstance(categories, dict) or not categories:
-            raise ConfigError("routes.json must contain a non-empty categories object.")
-        if not any(key in categories for key in ("fallback", "other")):
-            raise ConfigError("routes.categories must define 'fallback' or 'other' for non-ZIP files.")
-        for category, folder_name in categories.items():
-            if not isinstance(category, str) or not category.strip():
-                raise ConfigError("Every routes.categories key must be a non-empty string.")
-            if not isinstance(folder_name, str) or not folder_name.strip():
-                raise ConfigError("Every routes.categories value must be a non-empty folder name.")
+
+            create_folder = route_config.get("create_folder")
+            if not isinstance(create_folder, bool):
+                raise ConfigError(
+                    "config.routes.{}.create_folder must be true or false.".format(
+                        category
+                    )
+                )
+
+            normalized_category = category.strip().lower()
+            if normalized_category in normalized_routes:
+                raise ConfigError(
+                    "Duplicate route category after case normalization: {}".format(
+                        category
+                    )
+                )
+            normalized_routes[normalized_category] = route_config
+
+        if "fallback" not in normalized_routes:
+            raise ConfigError("config.routes must define a 'fallback' route for non-ZIP files.")
 
 
 # ---------------------------------------------------------------------------
@@ -305,18 +310,17 @@ class RoutingError(Exception):
 
 
 class Router:
-    """Maps ZIP categories to folder names using the existing routes.json."""
+    """Maps each category directly to its configured destination path."""
 
     def __init__(self, settings: Dict[str, Any]) -> None:
         self.settings = settings
         self.routes = settings["routes"]
         self.logger = get_logger()
-        route_library = self.routes.get("paths", {}).get("library")
-        settings_library = settings.get("paths", {}).get("library")
-        self.library_root = Path(route_library or settings_library)
+        # Keep the categories attribute because FileProcessor uses it to
+        # validate ZIP category markers before extraction.
         self.categories = {
             str(key).strip().lower(): value
-            for key, value in self.routes["categories"].items()
+            for key, value in self.routes.items()
         }
 
     @staticmethod
@@ -342,26 +346,29 @@ class Router:
                 raise RoutingError("ZIP job has no category marker.")
             if category not in self.categories:
                 raise RoutingError("Unknown ZIP category: {}".format(category))
-            category_folder = self._safe_folder_name(
-                self.categories[category], "category destination folder"
+
+            route_config = self.categories[category]
+            base_destination = Path(route_config["destination"])
+            job_name = self._safe_folder_name(
+                job.get("name", ""), "ZIP destination folder name"
             )
-            job_name = self._safe_folder_name(job.get("name", ""), "ZIP destination folder name")
-            destination = self.library_root / category_folder / job_name
+
+            # create_folder=True preserves the desired ZIP-name subfolder.
+            # create_folder=False puts the ZIP contents directly in the
+            # configured destination, as specified for that category.
+            if route_config["create_folder"]:
+                destination = base_destination / job_name
+            else:
+                destination = base_destination
             route_category = category
         else:
-            fallback_key = "fallback" if "fallback" in self.categories else "other"
-            if fallback_key not in self.categories:
-                raise RoutingError("No fallback/other destination is configured in routes.json.")
-            category_folder = self._safe_folder_name(
-                self.categories[fallback_key], "fallback destination folder"
-            )
-            destination = self.library_root / category_folder
-            route_category = fallback_key
-            job["category"] = fallback_key
+            fallback_config = self.categories["fallback"]
+            destination = Path(fallback_config["destination"])
+            route_category = "fallback"
+            job["category"] = "fallback"
 
-        # Do not create the destination yet.  For ZIP jobs, extraction and
-        # validation must succeed before the library folder is created.  Mover
-        # creates it immediately before the first file is staged.
+        # Do not create the destination yet.  ZIP validation and extraction
+        # must succeed before Mover creates the destination directory.
         job["destination"] = str(destination)
         job["route_status"] = "completed"
         job["route_destination"] = str(destination)
@@ -387,7 +394,7 @@ class MoveError(Exception):
 
 
 class Mover:
-    """Copies files to the library without overwriting existing filenames.
+    """Copies files to the configured destination without overwriting names.
 
     Source files are intentionally retained until Verifier passes.  The
     Processor performs source cleanup only after verification succeeds.
@@ -650,10 +657,7 @@ class FileProcessor:
         self.delimiter = processing.get("delimiter", "~~")
         self.zip_extension = str(processing.get("zip_extension", ".zip")).lower()
         self.delete_after_success = bool(processing.get("delete_after_success", True))
-        self.failed_folder = Path(
-            settings.get("paths", {}).get("failed")
-            or settings.get("routes", {}).get("paths", {}).get("failed")
-        )
+        self.failed_folder = Path(settings["paths"]["failed"])
 
     def process(self, file_path: Any) -> Optional[Dict[str, Any]]:
         source = Path(file_path)
@@ -751,7 +755,7 @@ class FileProcessor:
             )
         if category not in self.router.categories:
             raise ProcessingError(
-                "Unknown ZIP category '{}'. Add it to routes.json before uploading.".format(category)
+                "Unknown ZIP category '{}'. Add it to config.json before uploading.".format(category)
             )
         # Folder names are validated again by Router before any destination
         # directories are created.
@@ -848,7 +852,7 @@ class FileWatcher:
     Polling uses only the Python standard library, so FileMover does not need
     watchdog or another filesystem-monitoring package.  One lightweight waiter
     can monitor each incoming file, while a single worker performs imports in
-    order.  This keeps V1 processing serial; parallel job processing remains a
+    order.  This keeps V1.1 processing serial; parallel job processing remains a
     future enhancement.
 
     The existing processing.file_ready_wait value is used as the required

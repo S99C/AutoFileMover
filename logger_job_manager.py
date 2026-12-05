@@ -21,9 +21,8 @@ _LOGGER_LOCK = threading.RLock()
 def _log_directory(settings: Dict[str, Any]) -> Path:
     """Return the configured log folder, or <FileMover root>/Logs.
 
-    The supplied settings.json intentionally has no paths.logs entry.  The
-    fallback derives the project root from IncomingUploads and matches the V1
-    Logs folder without requiring a JSON change.
+    The single config.json includes paths.logs, so that configured location is
+    used directly.  The fallbacks remain in place for compatibility.
     """
     configured = settings.get("paths", {}).get("logs")
     if configured:

@@ -1,0 +1,47 @@
+{
+    "paths": {
+        "incoming": "D:\\AutoFileMover\\IncomingUploads",
+        "failed": "D:\\AutoFileMover\\Failed",
+        "temp": "D:\\AutoFileMover\\Temp",
+        "logs": "D:\\AutoFileMover\\App\\Logs"
+    },
+
+    "processing": {
+        "delimiter": "~~",
+        "zip_extension": ".zip",
+        "delete_after_success": true,
+        "file_ready_wait": 30
+    },
+
+    "routes": {
+        "movie": {
+            "destination": "C:\\SERVER_MEDIA\\MOVIES",
+            "create_folder": true
+        },
+
+        "show": {
+            "destination": "C:\\SERVER_MEDIA\\SHOWS",
+            "create_folder": true
+        },
+
+        "misc": {
+            "destination": "C:\\SERVER_MEDIA\\MISC",
+            "create_folder": false
+        },
+        
+        "document": {
+            "destination": "C:\\Users\\Ghost\\Documents\\AutoTransferred",
+            "create_folder": false
+        },
+
+        "fallback": {
+            "destination": "D:\\AutoFileMover\\Other",
+            "create_folder": false
+        }
+    },
+    
+    "notifications": {
+        "enabled": true,
+        "provider": "windows_toast"
+    }
+}
